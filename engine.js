@@ -103,6 +103,13 @@ class EngineProcessor extends Base {
     const sr = this.sr, s = p.sound, nc = p.fire.length;
     this.nc = nc;
     this.nb = Math.max.apply(null, p.bank) + 1;
+    this.exd = s.exd || EXD; this.decay = s.decay || 5; this.riseScale = s.rise || 1;
+    this.cam = s.cam || 0; this.popRate = s.popRate === undefined ? 9 : s.popRate;
+    this.pan = [];
+    for (let b = 0; b < this.nb; b++) {
+      const pos = this.nb === 1 ? 0 : (2 * b / (this.nb - 1) - 1) * s.pan;   // -1 left .. 1 right
+      this.pan.push(this.nb === 1 ? [1, 1] : [0.75 - 0.35 * pos, 0.75 + 0.35 * pos]);
+    }
     this.exStart = p.fire.map(f => (f + EVO) % 720);
     this.inStart = p.fire.map(f => (f + IVO) % 720);
     this.trim = p.fire.map(() => 1 + (this.rand() - 0.5) * 0.08);   // cylinder-to-cylinder spread
@@ -130,23 +137,32 @@ class EngineProcessor extends Base {
     this.tick = 0; this.tickK = Math.exp(-1 / (0.0007 * sr));
     this.popK = Math.exp(-1 / (0.0025 * sr)); this.popDirect = 0; this.popDK = Math.exp(-1 / (0.007 * sr));
     this.stPh = 0; this.stEnv = 0; this.whPh = 0; this.grindPh = 0;
+    // turbo and diesel extras
+    this.spool = 0; this.bovEnv = 0; this.flutEnv = 0; this.flutPh = 0; this.tbPh = 0; this.bovArmed = false;
+    this.bovK = Math.exp(-1 / (0.32 * sr)); this.flutK = Math.exp(-1 / (0.45 * sr));
+    this.bovBp = new Biquad(sr, 'bp', 1900, 0.6); this.flutBp = new Biquad(sr, 'bp', 650, 1.2);
+    this.whooshBp = new Biquad(sr, 'bp', 2600, 1.2);
+    this.knock = 0; this.knockK = Math.exp(-1 / (0.0012 * sr)); this.knockBp = new Biquad(sr, 'bp', 3200, 1.5);
+    this.fuel = 0; this.lopePh = 0;
     // engine
     this.theta = 0; this.omega = 0; this.omegaPrev = 0; this.phCount = 0; this.rpmRate = 0; this.lastRpm = 0;
     for (let k = 0; k < nc; k++) { let a = -this.exStart[k]; if (a < 0) a += 720; this.prevA[k] = a; }
     this.ign = false; this.starter = false; this.starterT = 0; this.catchT = 0.5; this.flareT = 0;
-    this.map = 1; this.plate = 0; this.idleI = 0.05; this.idleAir = 0.05;
-    this.fuelCut = false; this.decelCut = false; this.burn = false; this.popT = 0;
+    this.map = 1; this.plate = 0; this.idleI = p.diesel ? 0.14 : 0.05; this.idleAir = this.idleI;
+    this.fuelCut = false; this.decelCut = false; this.burn = false; this.popT = 0; this.pops = 0;
     this.thr = 0; this.brk = 0; this.clp = 0;
     this.Te = 0; this.Tcl = 0; this.clutchE = 1;
     // drivetrain
     this.gear = 0; this.v = 0; this.locked = false; this.eAuto = 1; this.mode = 'launch';
     this.shift = null; this.pending = null; this.grindT = 0;
     // peak brake torque, used for clutch capacity and gear-whine scaling
-    const vf = p.disp * 1e-3 / (4 * Math.PI) * 1e5;
+    const vf = p.disp * 1e-3 / ((p.stroke === 2 ? 2 : 4) * Math.PI) * 1e5;   // Nm per bar of mean effective pressure
+    const boostMax = 1 + (p.turbo ? p.turbo.boost : 0);
     let tp = 0;
     for (let r = 500; r <= p.limit; r += 50) {
       const N = r / 1000;
-      tp = Math.max(tp, vf * (p.imep * table(p.ve, r) - p.fric * (0.8 + 0.12 * N + 0.025 * N * N)));
+      const full = p.diesel ? boostMax : (boostMax - 0.12) / 0.88;
+      tp = Math.max(tp, vf * (p.imep * table(p.ve, r) * full - p.fric * (0.8 + 0.12 * N + 0.025 * N * N)));
     }
     this.Tpeak = tp; this.Tcap = 1.8 * tp; this.vf = vf;
   }
@@ -260,7 +276,7 @@ class EngineProcessor extends Base {
 
     if (this.starter) {
       this.starterT += dt;
-      if (this.burn && rpm > 550) { this.starter = false; this.flareT = 1; }
+      if (this.burn && rpm > Math.min(550, p.idle * 0.85)) { this.starter = false; this.flareT = 1; }
       else if (this.starterT > 3) this.starter = false;
     }
     if (this.flareT > 0) this.flareT -= dt / 2.5;
@@ -279,23 +295,51 @@ class EngineProcessor extends Base {
 
     // idle speed control (PI on the idle air valve), with a short flare after start-up
     const target = p.idle + 400 * Math.max(0, this.flareT);
-    if (this.ign && !this.starter && rpm > STALL_RPM) {
-      const err = target - rpm;
-      if (Math.abs(err) < 400 && this.plate < 0.05 && !this.decelCut) this.idleI = clamp(this.idleI + err * IDLE_KI * dt, 0, 0.25);
-      this.idleAir = clamp(this.idleI + err * IDLE_KP, 0, 0.3);
+    if (this.ign && (this.starter ? this.starterT > this.catchT && rpm > 100 : rpm > STALL_RPM)) {
+      const err = target - rpm, g = p.diesel ? 5 : 1;               // fuel moves torque less sharply than throttle
+      if (Math.abs(err) < 400 && this.plate < 0.05 && !this.decelCut) this.idleI = clamp(this.idleI + err * IDLE_KI * g * dt, 0, 0.3);
+      this.idleAir = clamp(this.idleI + err * IDLE_KP * g, 0, 0.35);
     } else this.idleAir = this.idleI;
 
-    // manifold pressure (bar): throttle flow vs. engine pumping, with a filling lag
+    // petrol: throttle opening; diesel: fuel quantity (no throttle, the manifold stays at ambient or boost)
     const eff = this.idleAir + (1 - this.idleAir) * this.plate;
-    const A = 13.6 * Math.pow(eff, 2.3) + 1e-9;
-    const mapT = clamp(A / (A + 0.06 * rpm / 1000), 0.1, 1);
+    this.fuel = eff;
+
+    // turbo: exhaust energy spins it up, a snapped-shut throttle dumps boost through the blow-off valve
+    let boost = 1;
+    if (p.turbo) {
+      const T = p.turbo, load = this.burn ? (p.diesel ? eff : this.plate) : 0;
+      const tgt = clamp((rpm - T.onset) / (p.limit * 0.35), 0, 1) * clamp(load * 1.4, 0, 1);
+      this.spool += (tgt - this.spool) * Math.min(1, dt / (tgt > this.spool ? T.lag : 1.2));
+      if (pedal > 0.5) this.bovArmed = true;
+      else if (this.bovArmed && pedal < 0.1) {
+        this.bovArmed = false;
+        if (this.spool > 0.3 && T.bov !== 'none') {
+          if (T.bov === 'flutter') this.flutEnv = this.spool; else this.bovEnv = this.spool;
+          this.spool *= 0.6;
+        }
+      }
+      boost = 1 + T.boost * this.spool;
+    }
+
+    // manifold pressure (bar): throttle flow vs. engine pumping, with a filling lag
+    let mapT;
+    if (p.diesel) mapT = boost;
+    else { const A = 13.6 * Math.pow(eff, 2.3) + 1e-9; mapT = clamp(A / (A + 0.06 * rpm / 1000), 0.1, 1) * boost; }
     this.map += (mapT - this.map) * Math.min(1, dt / clamp(90 / Math.max(rpm, 1), 0.015, 0.15));
 
     // torque from mean effective pressures (bar -> Nm via displacement)
     const N = rpm / 1000;
-    const imep = this.burn ? p.imep * table(p.ve, rpm) * Math.max(0, (this.map - 0.12) / 0.88) : 0;
-    const loss = this.vf * (p.fric * (0.8 + 0.12 * N + 0.025 * N * N) + (1 - this.map) * 0.95) * Math.min(1, rpm / 60);
-    const Tst = this.starter ? Math.max(0, 24 * p.disp * (1 - rpm / 350)) : 0;
+    let imep = 0;
+    if (this.burn) {
+      imep = p.imep * table(p.ve, rpm) * (p.diesel ? eff * this.map : Math.max(0, (this.map - 0.12) / 0.88));
+      if (this.cam > 0 && this.plate < 0.1) {                      // long-duration cam: the idle lopes
+        this.lopePh += dt * TAU * 1.6;
+        imep *= 1 + this.cam * 0.12 * Math.sin(this.lopePh) * clamp(1 - (rpm - p.idle) / 1500, 0, 1);
+      }
+    }
+    const loss = this.vf * (p.fric * (0.8 + 0.12 * N + 0.025 * N * N) + Math.max(0, 1 - this.map) * 0.95) * Math.min(1, rpm / 60);
+    const Tst = this.starter ? Math.max(0, 3 * this.vf * (p.diesel ? 1.4 : 1) * (1 - rpm / 350)) : 0;
     const Te = this.vf * imep - loss + Tst;
     this.Te = Te - Tst;
 
@@ -345,17 +389,28 @@ class EngineProcessor extends Base {
   startEvent(k) {
     const b = this.p.bank[k];
     let s;
+    const p = this.p, rpm = this.omega * TO_RPM;
+    const mc = Math.min(this.map, 1), boosted = Math.max(0, this.map - 1);   // a turbine muffles: boost adds a little
     if (this.burn) {
-      const cv = 0.04 + 0.1 * (1 - this.map);                   // combustion varies more at light load
-      s = (0.08 + 0.92 * Math.pow(this.map, 1.2)) * this.trim[k] * (1 + cv * this.gauss());
-      this.riseK[k] = 1 / (this.sr * (0.00022 + 0.0005 * (1 - this.map)));
+      const idleness = clamp(1 - (rpm - p.idle) / 2000, 0, 1);
+      const cv = 0.04 + 0.1 * (1 - mc) + this.cam * 0.3 * idleness;   // combustion varies more at light load
+      if (p.diesel) {
+        s = (0.3 + 0.7 * this.fuel) * (1 + 0.3 * boosted);
+        this.riseK[k] = 1 / (this.sr * 0.00012);
+        this.knock = 0.6 + 0.6 * (1 - this.fuel);                // diesel clatter: loudest light and idle
+      } else {
+        s = (0.08 + 0.92 * Math.pow(mc, 1.2)) * (1 + 0.25 * boosted);
+        this.riseK[k] = 1 / (this.sr * (0.00022 + 0.0005 * (1 - mc)) * this.riseScale);
+      }
+      s *= this.trim[k] * (1 + cv * this.gauss());
     } else {
-      s = 0.1 + 0.12 * this.map;                                // compression only, no combustion
+      s = 0.1 + 0.12 * mc;                                      // compression only, no combustion
       this.riseK[k] = 1 / (this.sr * 0.0006);
       // afterfire: unburnt fuel lighting off in the hot exhaust, a few times a second
-      const perSec = this.popT > 0 ? 9 * Math.min(1, this.popT) : this.fuelCut ? 3 : 0;
-      if (this.ign && perSec > 0 && this.rand() < perSec / Math.max(1, this.omega * TO_RPM / 120 * this.nc)) {
+      const perSec = this.popT > 0 ? this.popRate * Math.min(1, this.popT) : this.fuelCut ? this.popRate / 3 : 0;
+      if (this.ign && perSec > 0 && this.rand() < perSec / Math.max(1, rpm / 120 * this.nc)) {
         this.popEnv[b] = 0.6 + 0.6 * this.rand(); this.popDirect = 0.5 + 0.7 * this.rand();
+        this.pops++;
       }
     }
     this.S[k] = s; this.cnt[k] = 0;
@@ -377,8 +432,8 @@ class EngineProcessor extends Base {
       let a = this.theta - this.exStart[k]; if (a < 0) a += 720;
       if (a < this.prevA[k]) this.startEvent(k);
       this.prevA[k] = a;
-      if (a < EXD) {
-        const v = this.S[k] * (1 - Math.exp(-(++this.cnt[k]) * this.riseK[k])) * Math.exp(-5 * a / EXD);
+      if (a < this.exd) {
+        const v = this.S[k] * (1 - Math.exp(-(++this.cnt[k]) * this.riseK[k])) * Math.exp(-this.decay * a / this.exd);
         const b = p.bank[k];
         this.inj[b][(W + this.dly[k]) & M] += v;
         this.env[b] += v;
@@ -397,8 +452,7 @@ class EngineProcessor extends Base {
       this.radLp[b] += this.radK * (y - this.radLp[b]); y -= this.radLp[b];   // radiation: lows radiate weakly
       const f = this.mfl[b];
       y = f[3].run(f[2].run(f[1].run(f[0].run(y))));
-      if (nb === 1) { L += y; Rr += y; }
-      else { const near = 0.5 + 0.5 * s.pan, far = 1 - near + 0.25; if (b === 0) { L += y * near; Rr += y * far; } else { L += y * far; Rr += y * near; } }
+      L += y * this.pan[b][0]; Rr += y * this.pan[b][1];
     }
 
     // intake: piston suction through the airbox resonance, plus induction roar with the throttle open
@@ -418,6 +472,20 @@ class EngineProcessor extends Base {
       const sp = this.stPh;
       mono += this.stEnv * (0.05 * Math.sin(TAU * sp * 11) + 0.035 * (2 * sp - 1) + 0.01 * this.wn());
     }
+    // turbo: whistle rising with shaft speed, intake whoosh, blow-off valve or compressor flutter
+    if (p.turbo) {
+      const T = p.turbo, sp = this.spool;
+      if (sp > 1e-3) {
+        this.tbPh += (2200 + 6500 * sp) / sr; this.tbPh -= Math.floor(this.tbPh);
+        mono += T.whistle * sp * sp * (0.012 * Math.sin(TAU * this.tbPh) + 0.05 * this.plate * this.whooshBp.run(this.wn()));
+      }
+      if (this.bovEnv > 1e-4) { mono += this.bovBp.run(this.wn()) * this.bovEnv * 0.45; this.bovEnv *= this.bovK; }
+      if (this.flutEnv > 1e-4) {
+        this.flutPh += 17 / sr; this.flutPh -= Math.floor(this.flutPh);
+        mono += this.flutBp.run(this.wn()) * this.flutEnv * (this.flutPh < 0.45 ? 0.9 : 0.12); this.flutEnv *= this.flutK;
+      }
+    }
+    if (this.knock > 1e-4) { mono += this.knockBp.run(this.wn()) * this.knock * 0.12 * s.mech; this.knock *= this.knockK; }
     // gearbox whine (straight-cut reverse is the loud one), road and wind
     const v = Math.abs(this.v);
     if (this.gear !== 0 && this.clutchE > 0.5 && v > 0.3) {
@@ -463,7 +531,7 @@ class EngineProcessor extends Base {
       torque: this.Te, kw: this.Te * this.omega / 1000, ign: this.ign, starter: this.starter,
       stalled: this.ign && !this.starter && rpm < STALL_RPM, cut: this.fuelCut && this.ign,
       locked: this.locked, slipping: this.gear !== 0 && !this.locked && this.clutchE > 0.02,
-      shifting: !!this.shift, auto: this.autoClutch
+      shifting: !!this.shift, auto: this.autoClutch, tpeak: this.Tpeak, pops: this.pops, spool: this.spool
     };
   }
 }

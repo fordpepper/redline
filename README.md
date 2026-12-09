@@ -9,7 +9,15 @@ There are no samples. An AudioWorklet runs the engine, clutch, gearbox and car p
 - **Auto clutch** (default): it launches from rpm, disengages before a stall and lifts on upshifts. Downshifts get a rev-matching blip, and it refuses a gear that would over-rev. Turn it off to work the clutch yourself. Then you can stall, grind gears and money-shift.
 - **Sound**: each cylinder releases an exhaust pulse at its real firing angle. Pulse strength varies from cycle to cycle and follows the load. Header runners of different lengths feed a collector, then a two-way waveguide exhaust pipe, then a muffler. On top of that come intake roar, valvetrain ticks, afterfire pops, starter whine, gear whine (loud in reverse), and road and wind noise.
 
-Engines: cross-plane 5.0 V8 with dual exhaust (the burble), 3.0 straight-six, 2.0 four, 2.5 flat-four with unequal headers (the rumble).
+28 engines, each in its own little die-cast car (press **G** or click the car to open the garage):
+
+- **Singles and twins**: two-stroke single bubble car, parallel twin, flat-twin, 45° V-twin three-wheeler, two-stroke triple
+- **Inline**: turbo triple, 2.0 four, turbo diesel van, turbo five, straight-six, twin-turbo six, 6.7 turbo-diesel pickup, 1930s straight-eight
+- **V and W**: 60° V6, odd-fire V6, cross-plane V8, big-block V8 with a lumpy cam and side pipes, twin-turbo V8, flat-plane V8, V10, V12, quad-turbo W16
+- **Flat**: air-cooled flat-four, unequal-header boxer, flat-six, flat-twelve
+- **Rotary**: twin-rotor and four-rotor
+
+The synthesis also covers two-strokes and rotaries (they fire every revolution), turbos (spool lag, whistle, blow-off valve or compressor flutter), diesels (no throttle, clatter) and long-duration cams (a loping idle). The toy car shakes with the engine, squats under torque, turns its wheels with road speed and spits a flame when the exhaust pops.
 
 ## Controls
 
@@ -21,10 +29,12 @@ Engines: cross-plane 5.0 V8 with dual exhaust (the burble), 3.0 straight-six, 2.
 | Shift up / down | E / → , Q / ← | RB or A, LB or X | + / − |
 | Neutral | N | Back | N |
 | Ignition | I | Y | Key |
+| Garage | G | | Tap the car |
 
 ## Files
 
 - `index.html`: page, gauges, input
 - `engine.js`: AudioWorklet: physics and synthesis
 - `presets.js`: engine and car data
-- `test/`: offline checks that run the worklet in Node (`node test/drive.js`, `node test/fuzz.js`)
+- `cars.js`: the toy cars (SVG side profiles)
+- `test/`: offline checks that run the worklet in Node (`node test/drive.js`, `node test/fuzz.js`, `node test/levels.js`)

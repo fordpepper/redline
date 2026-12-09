@@ -25,12 +25,43 @@
   header { display: flex; align-items: center; gap: 18px; padding: 14px 22px; flex-wrap: wrap; }
   .mark { font-weight: 800; letter-spacing: .22em; font-size: 18px; text-transform: uppercase; }
   .mark b { color: var(--hot); }
-  .engines { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
-  .engines button { background: none; border: 0; border-radius: 7px; padding: 6px 12px; text-align: left; line-height: 1.05; color: var(--dim); }
-  .engines button b { display: block; font-size: 16px; font-weight: 600; color: inherit; }
-  .engines button span { font-size: 11px; letter-spacing: .04em; }
-  .engines button[aria-pressed=true] { background: #222227; color: var(--ink); }
-  .engines button[aria-pressed=true] b { color: var(--hot); }
+  /* toy cars sit in recessed foam, like a die-cast collector's case; label-maker tape names them */
+  .foam { border-radius: 16px; background: radial-gradient(circle, #24242a 0 1.6px, transparent 2.2px) 0 0 / 7px 7px, #151518;
+          box-shadow: inset 0 7px 16px rgba(0,0,0,.75), inset 0 -1px 0 rgba(255,255,255,.05); }
+  .tape { display: inline-block; padding: 3px 9px 2px; border-radius: 2px; color: #fbfaf6; font-weight: 600; font-size: 13px;
+          letter-spacing: .13em; text-transform: uppercase; line-height: 1.25; white-space: nowrap;
+          background: linear-gradient(to bottom, rgba(255,255,255,.16), rgba(0,0,0,.12)), var(--tape, #26262b);
+          text-shadow: 0 1px 0 rgba(0,0,0,.45), 0 -1px 0 rgba(255,255,255,.22); box-shadow: 0 1px 2px rgba(0,0,0,.55); transform: rotate(-1.2deg);
+          justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .toy { display: block; width: 100%; height: auto; overflow: visible; }
+  .shelf { display: grid; gap: 8px; padding: 0; border: 0; background: none; text-align: left; width: min(100%, 300px); border-radius: 18px; }
+  .shelf .foam { padding: 6px 8px 2px; }
+  .shelf .eng { font-size: 15px; color: var(--dim); line-height: 1.3; }
+  .shelf .eng b { color: var(--ink); font-weight: 500; }
+  .shelf:hover .foam { box-shadow: inset 0 7px 16px rgba(0,0,0,.75), 0 0 0 1px #3a3a42; }
+  .shelf:focus-visible, .pick:focus-visible, .close:focus-visible { outline: 2px solid var(--hot); outline-offset: 3px; }
+  .swap { font-size: 13px; color: var(--faint); }
+  .swap kbd { font: inherit; }
+  @media (hover: none) { .swap kbd { display: none; } }
+  .shelf:hover .swap { color: var(--dim); }
+
+  dialog#garage { width: min(1120px, 100vw - 24px); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid #2c2c33; border-radius: 22px;
+                  color: var(--ink); background: #1b1b20; overflow: auto; }
+  dialog#garage::backdrop { background: rgba(6,6,8,.72); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+  .case { padding: 22px 26px 30px; }
+  .case-head { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; position: sticky; top: -22px; padding: 22px 0 12px; margin-top: -22px; background: #1b1b20; z-index: 1; }
+  .case-head h2 { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: .02em; }
+  .case-head p { margin: 0; color: var(--dim); font-size: 16px; flex: 1; min-width: 200px; }
+  .close { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 6px 16px; font-size: 15px; }
+  .family h3 { margin: 22px 0 10px; font-size: 17px; font-weight: 500; color: var(--dim); }
+  .family h3 span { color: var(--faint); margin-left: 6px; }
+  .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 14px; }
+  .pick { display: grid; gap: 7px; padding: 0; border: 0; background: none; text-align: left; border-radius: 16px; }
+  .pick .foam { padding: 4px 6px 0; transition: box-shadow .12s; }
+  .pick:hover .foam { box-shadow: inset 0 7px 16px rgba(0,0,0,.75), 0 0 0 1px #3a3a42; }
+  .pick[aria-current=true] .foam { box-shadow: inset 0 7px 16px rgba(0,0,0,.75), 0 0 0 2px var(--hot); }
+  .pick .eng { font-size: 14px; color: var(--dim); line-height: 1.3; padding-left: 2px; }
+  .pick .eng b { color: var(--ink); font-weight: 500; display: block; }
   .spacer { flex: 1; }
   .opt { display: flex; align-items: center; gap: 10px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
   .switch { width: 40px; height: 22px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel); position: relative; padding: 0; }
@@ -98,16 +129,25 @@
 
   @media (max-width: 900px) {
     main { grid-template-columns: 52px 1fr; padding: 0 12px; align-content: center; row-gap: 22px; }
-    .side.right { grid-column: 1 / -1; order: 3; }
+    .side.right { display: contents; }
+    .shelf { grid-column: 1 / -1; order: -1; width: 100%; grid-template-columns: 150px 1fr; align-items: center; column-gap: 14px; }
+    .shelf .foam { grid-row: span 3; }
+    .tele { grid-column: 1 / -1; order: 3; }
+    .case { padding: 16px 14px 24px; }
+    .case-head { top: -16px; margin-top: -16px; padding-top: 16px; }
     .tele { grid-template-columns: repeat(4, 1fr); text-align: center; }
     .tele b { font-size: 20px; }
     .keys { display: none; }
     header { padding: 10px 12px; gap: 10px; }
     .mark { display: none; }
+    body { overflow: auto; }
   }
   @media (max-width: 560px) {
-    .engines button { padding: 5px 8px; }
-    .engines button span { display: none; }
+    .slots { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .case-head h2 { font-size: 26px; }
+    .case-head p { display: none; }
+    .case-head .close { margin-left: auto; }
+    .pick .tape { font-size: 11px; letter-spacing: .08em; padding: 2px 6px 1px; }
     .opt.vol .lbl { display: none; }
     header .spacer { display: none; }
     .gate div { width: 38px; height: 28px; font-size: 17px; }
@@ -117,6 +157,7 @@
     .ctl button { height: 60px; }
     .pedal kbd { display: none; }
   }
+  @media (prefers-reduced-motion: reduce) { .pick .foam { transition: none; } }
   @media (max-height: 640px) and (min-width: 901px) {
     .pedal { height: 110px; }
     .cluster { max-width: 420px; }
@@ -126,7 +167,6 @@
 <body>
 <header>
   <div class="mark">Red<b>line</b></div>
-  <nav class="engines" id="engines" aria-label="Engine"></nav>
   <div class="spacer"></div>
   <div class="opt"><span class="lbl">Auto clutch</span><button class="switch" id="auto" role="switch" aria-checked="true" aria-label="Auto clutch"></button></div>
   <div class="opt vol"><span class="lbl">Volume</span><input type="range" id="vol" min="0" max="1" step="0.01" value="0.8" aria-label="Volume"></div>
@@ -146,6 +186,12 @@
     </div>
   </div>
   <div class="side right">
+    <button class="shelf" id="shelf" aria-haspopup="dialog" aria-label="Change car">
+      <div class="foam" id="toy"></div>
+      <span class="tape" id="tape"></span>
+      <span class="eng" id="eng"></span>
+      <span class="swap">Change car <kbd>(G)</kbd></span>
+    </button>
     <div class="tele">
       <div><span>Torque</span><b id="tq">0<small>Nm</small></b></div>
       <div><span>Power</span><b id="pw">0<small>kW</small></b></div>
@@ -169,9 +215,20 @@
   </div>
   <div class="keys">
     <b>W</b>/<b>↑</b> gas (hold <b>Shift</b> for half) · <b>S</b>/<b>↓</b> brake · <b>E</b>/<b>→</b> shift up · <b>Q</b>/<b>←</b> shift down ·
-    <b>Space</b> clutch · <b>N</b> neutral · <b>I</b> ignition. Gamepad: triggers, bumpers, Y.
+    <b>Space</b> clutch · <b>N</b> neutral · <b>I</b> ignition · <b>G</b> garage. Gamepad: triggers, bumpers, Y.
   </div>
 </footer>
+
+<dialog id="garage" aria-labelledby="garage-title">
+  <div class="case">
+    <div class="case-head">
+      <h2 id="garage-title">Garage</h2>
+      <p>Each car brings its own engine, gearbox and weight.</p>
+      <button class="close" id="garage-close">Close</button>
+    </div>
+    <div id="families"></div>
+  </div>
+</dialog>
 
 <div id="gate-overlay">
   <div class="start">
@@ -183,6 +240,7 @@
 </div>
 
 <script src="presets.js"></script>
+<script src="cars.js"></script>
 <script>
 'use strict';
 const $ = (s) => document.querySelector(s);
@@ -272,6 +330,8 @@ function action(code) {
 
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (garage.open) return;                                   // the dialog handles its own keys
+  if (e.code === 'KeyG' && !e.repeat) { e.preventDefault(); openGarage(); return; }
   if (!ctx) { if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyI') { e.preventDefault(); boot(); } return; }
   if (GAME.has(e.code)) e.preventDefault();
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.add(e.code);
@@ -343,20 +403,74 @@ function inputs() {
   return m;
 }
 
-// ---------- engine picker ----------
-const enginesEl = $('#engines');
-PRESETS.forEach((p, i) => {
-  const b = document.createElement('button');
-  b.innerHTML = `<b>${p.name}</b><span>${p.title}</span>`;
-  b.title = `${p.title}: ${p.sub}`;
-  b.addEventListener('click', () => { pick(i); b.blur(); });
-  enginesEl.appendChild(b);
-});
+// ---------- garage ----------
+const garage = $('#garage'), famEl = $('#families');
+const tapeOf = (p) => (FAMILIES.find(f => f.id === p.fam) || FAMILIES[0]).tape;
+const picks = [];
+for (const fam of FAMILIES) {
+  const list = PRESETS.map((p, i) => [p, i]).filter(([p]) => p.fam === fam.id);
+  if (!list.length) continue;
+  const sec = document.createElement('section'); sec.className = 'family';
+  sec.innerHTML = `<h3>${fam.name}<span>${list.length}</span></h3><div class="slots"></div>`;
+  const slots = sec.querySelector('.slots');
+  for (const [p, i] of list) {
+    const b = document.createElement('button'); b.className = 'pick';
+    b.innerHTML = `<div class="foam">${TOYS.svg(p)}</div><span class="tape" style="--tape:${fam.tape}">${p.model}</span><span class="eng"><b>${p.title}</b>${p.sub}</span>`;
+    b.addEventListener('click', () => { garage.close(); pick(i); });
+    slots.appendChild(b); picks[i] = b;
+  }
+  famEl.appendChild(sec);
+}
+function openGarage() {
+  if (garage.open) return;
+  releaseAll();
+  garage.showModal();
+  picks[cur].focus();
+  picks[cur].scrollIntoView({ block: 'center' });
+}
+$('#shelf').addEventListener('click', openGarage);
+$('#garage-close').addEventListener('click', () => garage.close());
+garage.addEventListener('click', (e) => { if (e.target === garage) garage.close(); });   // click on the backdrop
+
+let toy = null;
+function showCar() {
+  const p = PRESETS[cur];
+  $('#toy').innerHTML = TOYS.svg(p);
+  const tape = $('#tape'); tape.textContent = p.model; tape.style.setProperty('--tape', tapeOf(p));
+  $('#eng').innerHTML = `<b>${p.title}</b>, ${p.sub.charAt(0).toLowerCase() + p.sub.slice(1)}`;
+  picks.forEach((b, j) => b.setAttribute('aria-current', String(j === cur)));
+  const svg = $('#toy svg');
+  toy = { body: svg.querySelector('.toy-body'), flame: svg.querySelector('.toy-flame'),
+          wheels: [...svg.querySelectorAll('.toy-wheel')].map(w => ({ sp: w.querySelector('.toy-spokes'), cx: +w.dataset.cx, cy: +w.dataset.cy })),
+          tilt: 0, spin: 0, pops: S.pops || 0, flameT: 0, pivot: TOYS.types[p.toy.type].w[0][0] };
+}
 function pick(i) {
   cur = i; store.set('engine', PRESETS[i].id);
-  [...enginesEl.children].forEach((b, j) => b.setAttribute('aria-pressed', String(j === i)));
-  buildGate(); drawFace();
+  buildGate(); drawFace(); showCar();
   send({ t: 'preset', preset: PRESETS[i], start: true });
+}
+
+// The toy shakes with the engine (fewer cylinders and lumpy cams shake more), squats under torque,
+// rolls its wheels with road speed and spits a flame when the exhaust pops.
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+function animateToy(dt) {
+  if (!toy) return;
+  const p = PRESETS[cur];
+  const running = S.ign && S.rpm > 150;
+  let jx = 0, jy = 0;
+  if (running && !still.matches) {
+    const rough = 1.6 / Math.sqrt(p.fire.length) * (1 + p.sound.cam) * (S.starter ? 2 : 1) * (S.rpm < p.idle * 1.6 ? 1 : 0.45);
+    jx = (Math.random() - 0.5) * rough * 0.6; jy = (Math.random() - 0.5) * rough;
+  }
+  const want = still.matches ? 0 : clamp((S.torque || 0) / (S.tpeak || 300), -1, 1.2) * (S.gear ? 2.2 : 0.7);
+  toy.tilt += (want - toy.tilt) * (1 - Math.exp(-dt / 0.12));
+  toy.body.setAttribute('transform', `translate(${jx.toFixed(2)} ${jy.toFixed(2)}) rotate(${(-toy.tilt).toFixed(2)} ${toy.pivot} 92)`);
+  toy.spin += (S.kmh / 3.6) / p.car.rw * dt * 57.3;
+  toy.spin %= 360;
+  for (const w of toy.wheels) w.sp.setAttribute('transform', `rotate(${toy.spin.toFixed(1)} ${w.cx} ${w.cy})`);
+  if (S.pops !== undefined && S.pops !== toy.pops) { toy.pops = S.pops; toy.flameT = 0.09; }
+  toy.flameT -= dt;
+  toy.flame.setAttribute('opacity', toy.flameT > 0 ? '1' : '0');
 }
 
 // ---------- gauges ----------
@@ -447,6 +561,7 @@ function frame(now) {
   resize();
   disp += (S.rpm - disp) * (1 - Math.exp(-dt / 0.03));
   if (W) drawNeedle(disp);
+  animateToy(dt);
 
   const p = PRESETS[cur];
   const gtxt = S.gear < 0 ? 'R' : S.gear === 0 ? 'N' : String(S.gear);
@@ -463,8 +578,9 @@ function frame(now) {
   els.status.classList.toggle('hot', hot);
   els.key.classList.toggle('on', !!S.ign);
 
-  // shift lights: the last 2000 rpm before the redline
-  const lit = clamp(Math.floor((S.rpm - (p.redline - 2000)) / 200) + 1, 0, 10);
+  // shift lights: the last 28% of the rev range before the redline
+  const lo = p.redline * 0.72;
+  const lit = clamp(Math.floor((S.rpm - lo) / ((p.redline - lo) / 10)) + 1, 0, 10);
   const flash = S.rpm >= p.redline && (now % 160) < 80;
   ledsEl.classList.toggle('flash', flash);
   els.leds.forEach((l, i) => { l.className = i < lit && !flash ? (i < 4 ? 'g' : i < 7 ? 'a' : 'r') : ''; });
@@ -490,7 +606,7 @@ function frame(now) {
 }
 
 buildGate();
-[...enginesEl.children].forEach((b, j) => b.setAttribute('aria-pressed', String(j === cur)));
+showCar();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawFace);
 requestAnimationFrame(frame);
 window.redline = { get state() { return S; }, get ctx() { return ctx; } };
