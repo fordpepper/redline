@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>redline: engine sound simulator</title>
+<meta name="description" content="A physically modelled engine you can start, rev, clutch and shift. Real-time exhaust synthesis in the browser.">
+<meta name="theme-color" content="#0c0c0e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230c0c0e'/%3E%3Cpath d='M7 23A11 11 0 1 1 25 23' fill='none' stroke='%23efe8da' stroke-width='2.5'/%3E%3Cpath d='M22 9.5A11 11 0 0 1 25 23' fill='none' stroke='%23e0302a' stroke-width='2.5'/%3E%3Cpath d='M16 16L23 10' stroke='%23ff5a1f' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0c0c0e; --panel: #141417; --line: #26262b; --ink: #efe8da; --dim: #8b867c; --faint: #4a4741;
+    --hot: #ff5a1f; --red: #e0302a; --green: #3ccf6e; --amber: #ffb21f;
+    --f: 'Saira Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--f); }
+  body { display: grid; grid-template-rows: auto 1fr auto; min-height: 100%; overflow: hidden;
+         background: radial-gradient(ellipse at 50% 42%, #1a1a1e 0%, var(--bg) 62%); -webkit-user-select: none; user-select: none; }
+  button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+
+  header { display: flex; align-items: center; gap: 18px; padding: 14px 22px; flex-wrap: wrap; }
+  .mark { font-weight: 800; letter-spacing: .22em; font-size: 18px; text-transform: uppercase; }
+  .mark b { color: var(--hot); }
+  .engines { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+  .engines button { background: none; border: 0; border-radius: 7px; padding: 6px 12px; text-align: left; line-height: 1.05; color: var(--dim); }
+  .engines button b { display: block; font-size: 16px; font-weight: 600; color: inherit; }
+  .engines button span { font-size: 11px; letter-spacing: .04em; }
+  .engines button[aria-pressed=true] { background: #222227; color: var(--ink); }
+  .engines button[aria-pressed=true] b { color: var(--hot); }
+  .spacer { flex: 1; }
+  .opt { display: flex; align-items: center; gap: 10px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  .switch { width: 40px; height: 22px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel); position: relative; padding: 0; }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--dim); transition: transform .15s, background .15s; }
+  .switch[aria-checked=true]::after { transform: translateX(18px); background: var(--hot); }
+  input[type=range] { width: 96px; accent-color: var(--hot); }
+
+  main { display: grid; grid-template-columns: 1fr minmax(300px, 560px) 1fr; align-items: center; gap: 10px; padding: 0 22px; min-height: 0; }
+  .side { display: flex; flex-direction: column; gap: 10px; }
+  .side.left { align-items: flex-end; }
+  .gate { display: flex; flex-direction: column-reverse; gap: 4px; }
+  .gate div { width: 46px; height: 34px; display: grid; place-items: center; border-radius: 7px; font-size: 20px; font-weight: 600; color: var(--faint); border: 1px solid transparent; transition: color .1s, background .1s; }
+  .gate div.on { color: var(--bg); background: var(--ink); }
+  .gate div.to { border-color: var(--hot); color: var(--hot); }
+  .gate.deny div.on { background: var(--red); color: var(--ink); }
+  .note { min-height: 18px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--red); text-align: right; }
+  .tele { display: grid; gap: 12px; }
+  .tele div { display: grid; }
+  .tele span { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+  .tele b { font-size: 26px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .tele b small { font-size: 13px; color: var(--dim); font-weight: 400; margin-left: 3px; }
+
+  .cluster { position: relative; width: 100%; max-width: 560px; justify-self: center; }
+  .leds { display: flex; justify-content: center; gap: 7px; margin-bottom: 6px; }
+  .leds i { width: 15px; height: 15px; border-radius: 50%; background: #1c1c20; box-shadow: inset 0 0 0 1px #2a2a30; }
+  .leds i.g { background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .leds i.a { background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+  .leds i.r { background: var(--red); box-shadow: 0 0 12px var(--red); }
+  .leds.flash i { background: #4aa3ff; box-shadow: 0 0 14px #4aa3ff; }
+  .dial { position: relative; aspect-ratio: 1; width: 100%; }
+  .dial canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .hub { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
+  .hub .gear { font-size: clamp(64px, 15vmin, 128px); font-weight: 800; line-height: .9; }
+  .hub .gear.n { color: var(--green); }
+  .hub .gear.r { color: var(--amber); }
+  .hub .spd { font-size: clamp(22px, 4.6vmin, 38px); font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .hub .spd small { font-size: .45em; color: var(--dim); letter-spacing: .1em; margin-left: 4px; }
+  .status { position: absolute; left: 0; right: 0; bottom: 9%; text-align: center; font-size: clamp(13px, 2.2vmin, 17px); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); pointer-events: none; }
+  .status.hot { color: var(--red); }
+
+  footer { display: flex; align-items: flex-end; justify-content: center; gap: 26px; padding: 10px 22px 18px; }
+  .pedals { display: flex; gap: 10px; align-items: flex-end; }
+  .pedal { width: 74px; height: 150px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); position: relative; overflow: hidden; touch-action: none; display: flex; align-items: flex-end; justify-content: center; }
+  .pedal .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0%; background: linear-gradient(to top, rgba(255,90,31,.55), rgba(255,90,31,.15)); }
+  .pedal[data-k=brake] .fill { background: linear-gradient(to top, rgba(224,48,42,.6), rgba(224,48,42,.15)); }
+  .pedal[data-k=clutch] .fill { background: linear-gradient(to top, rgba(239,232,218,.4), rgba(239,232,218,.08)); }
+  .pedal label { position: relative; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); padding-bottom: 10px; pointer-events: none; }
+  .pedal kbd { position: absolute; top: 8px; left: 0; right: 0; text-align: center; font-family: var(--f); font-size: 12px; color: var(--faint); pointer-events: none; }
+  .ctl { display: grid; grid-template-columns: repeat(2, 64px); gap: 8px; }
+  .ctl button { height: 64px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); font-size: 26px; font-weight: 600; touch-action: none; }
+  .ctl button:active, .ctl button.down { background: #222227; }
+  .ctl button.key { font-size: 14px; letter-spacing: .14em; text-transform: uppercase; }
+  .ctl button.key.on { color: var(--hot); border-color: #5a2a18; }
+  .keys { font-size: 13px; color: var(--dim); line-height: 1.7; max-width: 260px; }
+  .keys b { color: var(--ink); font-weight: 600; }
+
+  #gate-overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(8,8,10,.86); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); z-index: 10; }
+  #gate-overlay[hidden] { display: none; }
+  .start { text-align: center; padding: 24px; }
+  .start h1 { font-size: clamp(44px, 9vw, 84px); margin: 0; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; line-height: 1; }
+  .start h1 b { color: var(--hot); }
+  .start p { color: var(--dim); font-size: 17px; margin: 12px 0 26px; letter-spacing: .03em; }
+  .start button { border: 0; border-radius: 999px; background: var(--hot); color: #140803; font-size: 20px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; padding: 14px 34px; }
+  .start .err { color: var(--red); margin-top: 18px; max-width: 420px; }
+
+  @media (max-width: 900px) {
+    main { grid-template-columns: 52px 1fr; padding: 0 12px; align-content: center; row-gap: 22px; }
+    .side.right { grid-column: 1 / -1; order: 3; }
+    .tele { grid-template-columns: repeat(4, 1fr); text-align: center; }
+    .tele b { font-size: 20px; }
+    .keys { display: none; }
+    header { padding: 10px 12px; gap: 10px; }
+    .mark { display: none; }
+  }
+  @media (max-width: 560px) {
+    .engines button { padding: 5px 8px; }
+    .engines button span { display: none; }
+    .opt.vol .lbl { display: none; }
+    header .spacer { display: none; }
+    .gate div { width: 38px; height: 28px; font-size: 17px; }
+    footer { gap: 12px; padding: 8px 10px 14px; }
+    .pedal { width: 64px; height: 180px; }
+    .ctl { grid-template-columns: repeat(2, 54px); }
+    .ctl button { height: 60px; }
+    .pedal kbd { display: none; }
+  }
+  @media (max-height: 640px) and (min-width: 901px) {
+    .pedal { height: 110px; }
+    .cluster { max-width: 420px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="mark">Red<b>line</b></div>
+  <nav class="engines" id="engines" aria-label="Engine"></nav>
+  <div class="spacer"></div>
+  <div class="opt"><span class="lbl">Auto clutch</span><button class="switch" id="auto" role="switch" aria-checked="true" aria-label="Auto clutch"></button></div>
+  <div class="opt vol"><span class="lbl">Volume</span><input type="range" id="vol" min="0" max="1" step="0.01" value="0.8" aria-label="Volume"></div>
+</header>
+
+<main>
+  <div class="side left">
+    <div class="gate" id="gate"></div>
+    <div class="note" id="note"></div>
+  </div>
+  <div class="cluster">
+    <div class="leds" id="leds"></div>
+    <div class="dial">
+      <canvas id="tach"></canvas>
+      <div class="hub"><div class="gear n" id="gear">N</div><div class="spd"><span id="spd">0</span><small>KM/H</small></div></div>
+      <div class="status" id="status">Engine off</div>
+    </div>
+  </div>
+  <div class="side right">
+    <div class="tele">
+      <div><span>Torque</span><b id="tq">0<small>Nm</small></b></div>
+      <div><span>Power</span><b id="pw">0<small>kW</small></b></div>
+      <div><span>Manifold</span><b id="mp">101<small>kPa</small></b></div>
+      <div><span>Clutch</span><b id="cl">Open</b></div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="pedals">
+    <div class="pedal" data-k="clutch"><div class="fill"></div><kbd>Space</kbd><label>Clutch</label></div>
+    <div class="pedal" data-k="brake"><div class="fill"></div><kbd>S / ↓</kbd><label>Brake</label></div>
+    <div class="pedal" data-k="throttle"><div class="fill"></div><kbd>W / ↑</kbd><label>Gas</label></div>
+  </div>
+  <div class="ctl">
+    <button id="down" aria-label="Shift down">−</button>
+    <button id="up" aria-label="Shift up">+</button>
+    <button class="key" id="keybtn">Key</button>
+    <button class="key" id="neutral">N</button>
+  </div>
+  <div class="keys">
+    <b>W</b>/<b>↑</b> gas (hold <b>Shift</b> for half) · <b>S</b>/<b>↓</b> brake · <b>E</b>/<b>→</b> shift up · <b>Q</b>/<b>←</b> shift down ·
+    <b>Space</b> clutch · <b>N</b> neutral · <b>I</b> ignition. Gamepad: triggers, bumpers, Y.
+  </div>
+</footer>
+
+<div id="gate-overlay">
+  <div class="start">
+    <h1>Red<b>line</b></h1>
+    <p>A modelled engine, clutch and gearbox. Turn the key, rev it and drive it.</p>
+    <button id="startbtn">Turn the key</button>
+    <div class="err" id="err"></div>
+  </div>
+</div>
+
+<script src="presets.js"></script>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('redline.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('redline.' + k, JSON.stringify(v)); } catch (e) {} }
+};
+
+let cur = Math.max(0, PRESETS.findIndex(p => p.id === store.get('engine', 'v8')));
+let autoClutch = store.get('auto', true);
+let volume = clamp(+store.get('vol', 0.8) || 0, 0, 1);
+let ctx = null, node = null, master = null, booting = false;
+let S = { rpm: 0, kmh: 0, gear: 0, target: 0, thr: 0, brk: 0, clutch: 0, map: 1, torque: 0, kw: 0, ign: false, starter: false, stalled: false, cut: false, locked: false, slipping: false, shifting: false };
+
+// ---------- audio ----------
+function send(m) { if (node) node.port.postMessage(m); }
+
+function makeIR(ac) {
+  const sr = ac.sampleRate, len = Math.floor(sr * 1.3), b = ac.createBuffer(2, len, sr);
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c);
+    for (let i = 0; i < len; i++) { const t = i / sr; d[i] = (Math.random() * 2 - 1) * Math.exp(-t / 0.28) * Math.min(1, t / 0.006); }
+  }
+  return b;
+}
+
+async function boot() {
+  if (ctx || booting) return;
+  booting = true;
+  const err = $('#err');
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) throw new Error('This browser has no Web Audio.');
+    if (navigator.audioSession) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }  // play with the iPhone mute switch on
+    const ac = new AC({ latencyHint: 'interactive' });
+    const resumed = ac.resume();        // inside the click, before any await
+    if (!ac.audioWorklet) throw new Error('This browser does not support AudioWorklet. Try a current Chrome, Firefox or Safari.');
+    await ac.audioWorklet.addModule('engine.js');
+    node = new AudioWorkletNode(ac, 'redline-engine', {
+      numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+      processorOptions: { preset: PRESETS[cur], seed: (Math.random() * 4294967295) >>> 0, autoClutch }
+    });
+    const comp = ac.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 3; comp.attack.value = 0.004; comp.release.value = 0.2;
+    const verb = ac.createConvolver(); verb.buffer = makeIR(ac);
+    const wet = ac.createGain(); wet.gain.value = 0.16;
+    master = ac.createGain(); master.gain.value = volume * volume;
+    node.connect(comp); node.connect(verb); verb.connect(wet); wet.connect(comp); comp.connect(master); master.connect(ac.destination);
+    node.port.onmessage = (e) => onMsg(e.data);
+    ctx = ac;
+    await resumed;
+    $('#gate-overlay').hidden = true;
+    send({ t: 'key' });
+  } catch (e) {
+    err.textContent = (e && e.message) || String(e);
+    node = null;
+  }
+  booting = false;
+}
+
+let noteTimer = 0;
+function onMsg(m) {
+  if (m.t === 's') { S = m; return; }
+  if (m.t === 'deny') {
+    const txt = { clutch: 'Clutch in to shift', moving: 'Stop first', overrev: 'Too fast for that gear' }[m.why];
+    if (!txt) return;
+    $('#note').textContent = txt; $('#gate').classList.add('deny');
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => { $('#note').textContent = ''; $('#gate').classList.remove('deny'); }, 1100);
+  }
+}
+
+// ---------- controls ----------
+const keys = new Set();
+const ptr = { throttle: 0, brake: 0, clutch: 0 };
+const pad = { throttle: 0, brake: 0, clutch: 0, prev: [] };
+const GAME = new Set(['KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', 'KeyE', 'ArrowRight', 'KeyQ', 'ArrowLeft', 'Space', 'KeyN', 'KeyI']);
+
+function shift(d) { send({ t: 'shift', d }); }
+function action(code) {
+  if (code === 'KeyE' || code === 'ArrowRight') shift(1);
+  else if (code === 'KeyQ' || code === 'ArrowLeft') shift(-1);
+  else if (code === 'KeyN') send({ t: 'gear', g: 0 });
+  else if (code === 'KeyI') send({ t: 'key' });
+}
+
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!ctx) { if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyI') { e.preventDefault(); boot(); } return; }
+  if (GAME.has(e.code)) e.preventDefault();
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.add(e.code);
+  if (e.repeat || !GAME.has(e.code)) return;
+  keys.add(e.code);
+  action(e.code);
+});
+addEventListener('keyup', (e) => { if (GAME.has(e.code)) e.preventDefault(); keys.delete(e.code); });
+function releaseAll() { keys.clear(); ptr.throttle = ptr.brake = ptr.clutch = 0; }
+addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+
+for (const el of document.querySelectorAll('.pedal')) {
+  const k = el.dataset.k;
+  const set = (e) => { const r = el.getBoundingClientRect(); ptr[k] = clamp((r.bottom - e.clientY) / (r.height * 0.85), 0.1, 1); };
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); set(e); });
+  el.addEventListener('pointermove', (e) => { if (el.hasPointerCapture(e.pointerId)) set(e); });
+  const up = () => { ptr[k] = 0; };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
+}
+function tapButton(id, fn) {
+  const b = $(id);
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.classList.add('down'); fn(); });
+  const off = () => b.classList.remove('down');
+  b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
+  b.addEventListener('keydown', (e) => { if (e.code === 'Enter') fn(); });
+}
+tapButton('#up', () => shift(1));
+tapButton('#down', () => shift(-1));
+tapButton('#keybtn', () => send({ t: 'key' }));
+tapButton('#neutral', () => send({ t: 'gear', g: 0 }));
+$('#startbtn').addEventListener('click', boot);
+document.addEventListener('contextmenu', (e) => { if (e.target.closest('.pedal, .ctl')) e.preventDefault(); });
+
+const autoBtn = $('#auto');
+function setAuto(on) {
+  autoClutch = on; autoBtn.setAttribute('aria-checked', String(on)); store.set('auto', on); send({ t: 'auto', on });
+}
+autoBtn.addEventListener('click', () => { setAuto(!autoClutch); autoBtn.blur(); });
+autoBtn.setAttribute('aria-checked', String(autoClutch));
+const volEl = $('#vol');
+volEl.value = volume;
+volEl.addEventListener('input', () => { volume = +volEl.value; store.set('vol', volume); if (master) master.gain.setTargetAtTime(volume * volume, ctx.currentTime, 0.02); });
+volEl.addEventListener('change', () => volEl.blur());
+
+function pollPad() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  let gp = null;
+  for (const p of pads) if (p && p.connected && p.buttons.length >= 8) { gp = p; break; }
+  if (!gp) { pad.throttle = pad.brake = pad.clutch = 0; return; }
+  const val = (i) => { const v = gp.buttons[i] ? gp.buttons[i].value : 0; return v > 0.04 ? v : 0; };
+  const on = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed);
+  pad.throttle = val(7); pad.brake = val(6); pad.clutch = on(1) ? 1 : 0;
+  const map = { 5: () => shift(1), 0: () => shift(1), 4: () => shift(-1), 2: () => shift(-1), 3: () => send({ t: 'key' }), 8: () => send({ t: 'gear', g: 0 }) };
+  for (const i in map) { if (on(i) && !pad.prev[i]) map[i](); }
+  pad.prev = gp.buttons.map(b => b.pressed);
+}
+
+let lastIn = '';
+function inputs() {
+  const half = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const kThr = keys.has('KeyW') || keys.has('ArrowUp') ? (half ? 0.5 : 1) : 0;
+  const kBrk = keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0;
+  const kClu = keys.has('Space') ? 1 : 0;
+  pollPad();
+  const m = { t: 'in', throttle: Math.max(kThr, ptr.throttle, pad.throttle), brake: Math.max(kBrk, ptr.brake, pad.brake), clutch: Math.max(kClu, ptr.clutch, pad.clutch) };
+  const sig = m.throttle.toFixed(3) + m.brake.toFixed(3) + m.clutch.toFixed(3);
+  if (sig !== lastIn) { lastIn = sig; send(m); }
+  return m;
+}
+
+// ---------- engine picker ----------
+const enginesEl = $('#engines');
+PRESETS.forEach((p, i) => {
+  const b = document.createElement('button');
+  b.innerHTML = `<b>${p.name}</b><span>${p.title}</span>`;
+  b.title = `${p.title}: ${p.sub}`;
+  b.addEventListener('click', () => { pick(i); b.blur(); });
+  enginesEl.appendChild(b);
+});
+function pick(i) {
+  cur = i; store.set('engine', PRESETS[i].id);
+  [...enginesEl.children].forEach((b, j) => b.setAttribute('aria-pressed', String(j === i)));
+  buildGate(); drawFace();
+  send({ t: 'preset', preset: PRESETS[i], start: true });
+}
+
+// ---------- gauges ----------
+const gateEl = $('#gate');
+function buildGate() {
+  gateEl.innerHTML = '';
+  const n = PRESETS[cur].car.gears.length;
+  for (let g = -1; g <= n; g++) { const d = document.createElement('div'); d.dataset.g = g; d.textContent = g < 0 ? 'R' : g === 0 ? 'N' : g; gateEl.appendChild(d); }
+}
+const ledsEl = $('#leds');
+for (let i = 0; i < 10; i++) ledsEl.appendChild(document.createElement('i'));
+
+const tach = $('#tach'), tctx = tach.getContext('2d');
+const face = document.createElement('canvas'), fctx = face.getContext('2d');
+let W = 0, dpr = 1;
+const A0 = Math.PI * 0.75, SWEEP = Math.PI * 1.5;
+const ang = (rpm) => A0 + clamp(rpm / PRESETS[cur].gaugeMax, 0, 1.03) * SWEEP;
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const w = Math.round(tach.clientWidth * dpr);
+  if (!w || w === W) return;
+  W = w; tach.width = tach.height = face.width = face.height = W;
+  drawFace();
+}
+function drawFace() {
+  if (!W) return;
+  const p = PRESETS[cur], c = fctx, cx = W / 2, r = W / 2 - 4 * dpr;
+  c.clearRect(0, 0, W, W);
+  const g = c.createRadialGradient(cx, cx, r * 0.2, cx, cx, r);
+  g.addColorStop(0, '#18181c'); g.addColorStop(1, '#0f0f12');
+  c.fillStyle = g; c.beginPath(); c.arc(cx, cx, r, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = '#2a2a30'; c.lineWidth = 2 * dpr; c.stroke();
+  // red zone
+  c.strokeStyle = '#e0302a'; c.lineWidth = r * 0.05; c.beginPath();
+  c.arc(cx, cx, r * 0.9, ang(p.redline), ang(p.gaugeMax)); c.stroke();
+  // ticks
+  for (let rpm = 0; rpm <= p.gaugeMax + 1; rpm += 250) {
+    const a = ang(rpm), major = rpm % 1000 === 0, half = rpm % 500 === 0;
+    const len = major ? 0.13 : half ? 0.085 : 0.05;
+    c.strokeStyle = rpm >= p.redline ? '#ff6b5e' : major ? '#efe8da' : '#8b867c';
+    c.lineWidth = (major ? 3.2 : half ? 2 : 1.2) * dpr;
+    c.beginPath();
+    c.moveTo(cx + Math.cos(a) * r * 0.93, cx + Math.sin(a) * r * 0.93);
+    c.lineTo(cx + Math.cos(a) * r * (0.93 - len), cx + Math.sin(a) * r * (0.93 - len));
+    c.stroke();
+    if (major) {
+      c.fillStyle = rpm >= p.redline ? '#ff6b5e' : '#efe8da';
+      c.font = `600 ${Math.round(r * 0.12)}px 'Saira Condensed', 'Arial Narrow', sans-serif`;
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(String(rpm / 1000), cx + Math.cos(a) * r * 0.66, cx + Math.sin(a) * r * 0.66);
+    }
+  }
+  c.fillStyle = '#8b867c'; c.font = `500 ${Math.round(r * 0.055)}px 'Saira Condensed', 'Arial Narrow', sans-serif`;
+  c.textAlign = 'center'; c.fillText('× 1000 RPM', cx, cx - r * 0.47);
+  // centre disc the gear and speed sit on
+  c.fillStyle = '#0b0b0d'; c.beginPath(); c.arc(cx, cx, r * 0.4, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = '#26262b'; c.lineWidth = 1.5 * dpr; c.stroke();
+}
+function drawNeedle(rpm) {
+  const c = tctx, cx = W / 2, r = W / 2 - 4 * dpr, a = ang(rpm);
+  c.clearRect(0, 0, W, W);
+  c.drawImage(face, 0, 0);
+  const ca = Math.cos(a), sa = Math.sin(a), px = -sa, py = ca;
+  const r0 = r * 0.42, r1 = r * 0.9, w0 = r * 0.022, w1 = r * 0.006;
+  c.save();
+  c.shadowColor = 'rgba(255,90,31,.7)'; c.shadowBlur = 14 * dpr;
+  c.fillStyle = '#ff5a1f';
+  c.beginPath();
+  c.moveTo(cx + ca * r0 + px * w0, cx + sa * r0 + py * w0);
+  c.lineTo(cx + ca * r1 + px * w1, cx + sa * r1 + py * w1);
+  c.lineTo(cx + ca * r1 - px * w1, cx + sa * r1 - py * w1);
+  c.lineTo(cx + ca * r0 - px * w0, cx + sa * r0 - py * w0);
+  c.closePath(); c.fill();
+  c.restore();
+}
+
+// ---------- frame loop ----------
+const els = { gear: $('#gear'), spd: $('#spd'), status: $('#status'), tq: $('#tq'), pw: $('#pw'), mp: $('#mp'), cl: $('#cl'), key: $('#keybtn'), leds: [...ledsEl.children], fills: {} };
+for (const el of document.querySelectorAll('.pedal')) els.fills[el.dataset.k] = el.querySelector('.fill');
+const shown = {};
+function put(k, el, v, html) { if (shown[k] !== v) { shown[k] = v; if (html) el.innerHTML = v; else el.textContent = v; } }
+
+let disp = 0, last = performance.now(), teleT = 0;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const inp = inputs();
+  resize();
+  disp += (S.rpm - disp) * (1 - Math.exp(-dt / 0.03));
+  if (W) drawNeedle(disp);
+
+  const p = PRESETS[cur];
+  const gtxt = S.gear < 0 ? 'R' : S.gear === 0 ? 'N' : String(S.gear);
+  put('gear', els.gear, gtxt);
+  els.gear.className = 'gear' + (S.gear === 0 ? ' n' : S.gear < 0 ? ' r' : '');
+  put('spd', els.spd, String(Math.round(Math.abs(S.kmh))));
+  let st = '', hot = false;
+  if (!ctx) st = 'Engine off';
+  else if (!S.ign) st = 'Engine off · press I';
+  else if (S.starter) st = 'Cranking';
+  else if (S.stalled) { st = 'Stalled · press I'; hot = true; }
+  else if (S.cut) { st = 'Limiter'; hot = true; }
+  put('status', els.status, st);
+  els.status.classList.toggle('hot', hot);
+  els.key.classList.toggle('on', !!S.ign);
+
+  // shift lights: the last 2000 rpm before the redline
+  const lit = clamp(Math.floor((S.rpm - (p.redline - 2000)) / 200) + 1, 0, 10);
+  const flash = S.rpm >= p.redline && (now % 160) < 80;
+  ledsEl.classList.toggle('flash', flash);
+  els.leds.forEach((l, i) => { l.className = i < lit && !flash ? (i < 4 ? 'g' : i < 7 ? 'a' : 'r') : ''; });
+
+  for (const d of gateEl.children) {
+    const g = +d.dataset.g;
+    d.classList.toggle('on', g === S.gear);
+    d.classList.toggle('to', S.shifting && g === S.target && g !== S.gear);
+  }
+  els.fills.throttle.style.height = (inp.throttle * 100).toFixed(1) + '%';
+  els.fills.brake.style.height = (S.brk * 100).toFixed(1) + '%';
+  els.fills.clutch.style.height = (S.clutch * 100).toFixed(1) + '%';
+
+  teleT -= dt;
+  if (teleT <= 0) {
+    teleT = 0.08;
+    put('tq', els.tq, `${Math.round(Math.max(-999, S.torque))}<small>Nm</small>`, true);
+    put('pw', els.pw, `${Math.round(Math.max(0, S.kw))}<small>kW</small>`, true);
+    put('mp', els.mp, `${Math.round(S.map * 101.3)}<small>kPa</small>`, true);
+    put('cl', els.cl, S.gear === 0 ? 'Neutral' : S.locked ? 'Locked' : S.clutch > 0.98 ? 'Open' : 'Slipping');
+  }
+  requestAnimationFrame(frame);
+}
+
+buildGate();
+[...enginesEl.children].forEach((b, j) => b.setAttribute('aria-pressed', String(j === cur)));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawFace);
+requestAnimationFrame(frame);
+window.redline = { get state() { return S; }, get ctx() { return ctx; } };
+</script>
+</body>
+</html>
